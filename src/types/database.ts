@@ -27,6 +27,8 @@ export interface Usuario {
   updated_at: string
 }
 
+export type RagStatus = 'pendente' | 'processando' | 'concluido' | 'erro'
+
 export interface AgenteConfig {
   id: string
   workspace_id: string
@@ -34,9 +36,13 @@ export interface AgenteConfig {
   base_conhecimento: string | null
   base_conhecimento_url: string | null
   base_conhecimento_nome: string | null
+  base_conhecimento_base64: string | null
+  base_conhecimento_rag_status: RagStatus | null
   script_agente: string | null
   script_agente_url: string | null
   script_agente_nome: string | null
+  script_agente_base64: string | null
+  script_agente_rag_status: RagStatus | null
   created_at: string
   updated_at: string
 }

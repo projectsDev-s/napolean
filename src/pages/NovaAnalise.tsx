@@ -1322,8 +1322,8 @@ export default function NovaAnalise() {
 
       {/* Modal Relatório */}
       {modalRelatorio && (
-        <div className="modal-overlay" onClick={() => { setModalRelatorio(null); setRelatorioAtual(null); setAnaliseAtual(null) }}>
-          <div className="modal-content w-full max-w-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" onMouseDown={() => { setModalRelatorio(null); setRelatorioAtual(null); setAnaliseAtual(null) }}>
+          <div className="modal-content w-full max-w-2xl max-h-[80vh] flex flex-col" onMouseDown={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">Relatório de Análise</h3>
               <div className="flex items-center gap-2">
@@ -1405,8 +1405,8 @@ export default function NovaAnalise() {
 
       {/* Modal Transcrição */}
       {modalTranscricao && (
-        <div className="modal-overlay" onClick={() => { setModalTranscricao(null); setTranscricao(null) }}>
-          <div className="modal-content w-full max-w-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" onMouseDown={() => { setModalTranscricao(null); setTranscricao(null) }}>
+          <div className="modal-content w-full max-w-2xl max-h-[80vh] flex flex-col" onMouseDown={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">Transcrição</h3>
               <div className="flex items-center gap-2">
@@ -1441,10 +1441,10 @@ export default function NovaAnalise() {
 
       {/* Modal Preview PDF */}
       {pdfPreview && (
-        <div className="modal-overlay" onClick={closePdfPreview}>
+        <div className="modal-overlay" onMouseDown={closePdfPreview}>
           <div 
             className="bg-white dark:bg-gray-800 w-full max-w-5xl h-[90vh] flex flex-col rounded-lg shadow-2xl overflow-hidden" 
-            onClick={e => e.stopPropagation()}
+            onMouseDown={e => e.stopPropagation()}
           >
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900">

@@ -29,9 +29,13 @@ export const agenteService = {
       base_conhecimento?: string
       base_conhecimento_url?: string
       base_conhecimento_nome?: string
+      base_conhecimento_base64?: string
+      base_conhecimento_rag_status?: string
       script_agente?: string
       script_agente_url?: string
       script_agente_nome?: string
+      script_agente_base64?: string
+      script_agente_rag_status?: string
     }
   ): Promise<AgenteConfig> {
     // Primeiro, verifica se já existe configuração
@@ -69,11 +73,20 @@ export const agenteService = {
     file: File, 
     workspaceId: string, 
     tipo: 'base_conhecimento' | 'script'
-  ): Promise<{ url: string; content: string | null }> {
+  ): Promise<{ url: string; content: string | null; base64: string }> {
     const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
     const timestamp = Date.now()
     const sanitizedName = sanitizeFileName(file.name)
     const filePath = `agente/${workspaceId}/${tipo}_${timestamp}_${sanitizedName}`
+
+    // Converter arquivo para base64
+    const arrayBuffer = await file.arrayBuffer()
+    const bytes = new Uint8Array(arrayBuffer)
+    let binary = ''
+    for (let i = 0; i < bytes.byteLength; i++) {
+      binary += String.fromCharCode(bytes[i])
+    }
+    const base64 = btoa(binary)
 
     // Upload do arquivo para o storage
     const { error: uploadError } = await supabase.storage
@@ -93,6 +106,6 @@ export const agenteService = {
     // Se não for PDF, lê o conteúdo como texto
     const content = isPdf ? null : await file.text()
 
-    return { url, content }
+    return { url, content, base64 }
   },
 }

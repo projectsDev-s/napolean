@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { 
   Key, 
   FileText, 
@@ -10,18 +10,20 @@ import {
   EyeOff,
   Loader2,
   Trash2,
-  X
+  X,
+  RefreshCw
 } from 'lucide-react'
 import { agenteService } from '../services/agente.service'
 import { webhookService } from '../services/webhook.service'
 import { useAuth } from '../contexts/AuthContext'
-import type { AgenteConfig } from '../types/database'
+import type { AgenteConfig, RagStatus } from '../types/database'
 
 interface FileUploadState {
   file: File | null
   content: string | null
   fileName: string | null
   url: string | null
+  ragStatus: RagStatus | null
 }
 
 export default function AgenteIA() {
@@ -32,20 +34,22 @@ export default function AgenteIA() {
     file: null,
     content: null,
     fileName: null,
-    url: null
+    url: null,
+    ragStatus: null
   })
   const [scriptAgente, setScriptAgente] = useState<FileUploadState>({
     file: null,
     content: null,
     fileName: null,
-    url: null
+    url: null,
+    ragStatus: null
   })
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [, setExistingConfig] = useState<AgenteConfig | null>(null)
-
+  const pollingRef = useRef<NodeJS.Timeout | null>(null)
 
   const baseConhecimentoRef = useRef<HTMLInputElement>(null)
   const scriptRef = useRef<HTMLInputElement>(null)
@@ -63,7 +67,7 @@ export default function AgenteIA() {
     return () => clearTimeout(timer)
   }, [activeWorkspace?.id, profile?.workspace_id, profile?.id])
 
-  const loadConfig = async () => {
+  const loadConfig = async (isPolling = false) => {
     const workspaceId = activeWorkspace?.id || profile?.workspace_id
     
     // Se não tem workspace, não fazer nada (o AppLayout vai redirecionar se for master)
@@ -72,37 +76,92 @@ export default function AgenteIA() {
       return
     }
 
-    // Limpar erro se tinha
-    setError(null)
-    setLoading(true)
+    // Limpar erro se tinha (apenas no carregamento inicial)
+    if (!isPolling) {
+      setError(null)
+      setLoading(true)
+    }
+    
     try {
       const config = await agenteService.obterConfig(workspaceId)
       if (config) {
         setExistingConfig(config)
-        setApiKey(config.openai_api_key || '')
-        if (config.base_conhecimento || config.base_conhecimento_url) {
+        if (!isPolling) {
+          setApiKey(config.openai_api_key || '')
+        }
+        
+        // Atualizar base_conhecimento
+        if (isPolling) {
+          // Durante polling, apenas atualizar o status mantendo o resto
+          setBaseConhecimento(prev => ({
+            ...prev,
+            ragStatus: config.base_conhecimento_rag_status || null
+          }))
+        } else if (config.base_conhecimento || config.base_conhecimento_url || config.base_conhecimento_nome) {
           setBaseConhecimento({
             file: null,
             content: config.base_conhecimento,
             fileName: config.base_conhecimento_nome || 'documento_mestre (salvo)',
-            url: config.base_conhecimento_url || null
+            url: config.base_conhecimento_url || null,
+            ragStatus: config.base_conhecimento_rag_status || null
           })
         }
-        if (config.script_agente || config.script_agente_url) {
+        
+        // Atualizar script_agente
+        if (isPolling) {
+          // Durante polling, apenas atualizar o status mantendo o resto
+          setScriptAgente(prev => ({
+            ...prev,
+            ragStatus: config.script_agente_rag_status || null
+          }))
+        } else if (config.script_agente || config.script_agente_url || config.script_agente_nome) {
           setScriptAgente({
             file: null,
             content: config.script_agente,
             fileName: config.script_agente_nome || 'script_agente (salvo)',
-            url: config.script_agente_url || null
+            url: config.script_agente_url || null,
+            ragStatus: config.script_agente_rag_status || null
           })
+        }
+        
+        // Verificar se precisa continuar polling
+        const stillProcessing = 
+          config.base_conhecimento_rag_status === 'processando' ||
+          config.script_agente_rag_status === 'processando'
+        
+        if (!stillProcessing && pollingRef.current) {
+          clearInterval(pollingRef.current)
+          pollingRef.current = null
         }
       }
     } catch (err) {
       console.error('Erro ao carregar configuração:', err)
     } finally {
-      setLoading(false)
+      if (!isPolling) {
+        setLoading(false)
+      }
     }
   }
+
+  // Iniciar polling para verificar status do RAG
+  const startPolling = useCallback(() => {
+    if (pollingRef.current) {
+      clearInterval(pollingRef.current)
+    }
+    
+    pollingRef.current = setInterval(() => {
+      loadConfig(true)
+    }, 3000) // Verificar a cada 3 segundos
+  }, [activeWorkspace?.id, profile?.workspace_id])
+
+  // Limpar polling ao desmontar
+  useEffect(() => {
+    return () => {
+      if (pollingRef.current) {
+        clearInterval(pollingRef.current)
+      }
+    }
+  }, [])
 
   const handleFileUpload = async (
     file: File,
@@ -126,15 +185,17 @@ export default function AgenteIA() {
     }
 
     try {
-      // Para PDF, não extrai texto (será feito no n8n via URL)
       const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+      // Para PDF, não extrai texto (será feito no n8n)
+      // Para outros tipos, lê como texto
       const content = isPdf ? null : await file.text()
 
       setter({
         file,
         content,
         fileName: file.name,
-        url: null // URL será gerada no momento do save
+        url: null,
+        ragStatus: null
       })
       setError(null)
     } catch (err) {
@@ -165,12 +226,21 @@ export default function AgenteIA() {
         base_conhecimento?: string
         base_conhecimento_url?: string
         base_conhecimento_nome?: string
+        base_conhecimento_base64?: string
+        base_conhecimento_rag_status?: string
         script_agente?: string
         script_agente_url?: string
         script_agente_nome?: string
+        script_agente_base64?: string
+        script_agente_rag_status?: string
       } = {
         openai_api_key: apiKey,
       }
+
+      // Variáveis para guardar base64 para o webhook
+      let baseConhecimentoBase64: string | null = null
+      let scriptAgenteBase64: string | null = null
+      let hasNewFiles = false
 
       // Upload do Documento Mestre se houver arquivo novo
       if (baseConhecimento.file) {
@@ -182,13 +252,17 @@ export default function AgenteIA() {
         configData.base_conhecimento = result.content || undefined
         configData.base_conhecimento_url = result.url
         configData.base_conhecimento_nome = baseConhecimento.fileName || undefined
+        configData.base_conhecimento_base64 = result.base64
+        configData.base_conhecimento_rag_status = 'processando'
+        baseConhecimentoBase64 = result.base64
+        hasNewFiles = true
 
-        // Atualizar estado local com a URL
-        setBaseConhecimento(prev => ({ ...prev, url: result.url }))
-      } else if (baseConhecimento.content || baseConhecimento.url) {
-        // Manter dados existentes
+        // Atualizar estado local com a URL e status
+        setBaseConhecimento(prev => ({ ...prev, url: result.url, ragStatus: 'processando' }))
+      } else if (baseConhecimento.url) {
+        // Manter dados existentes (base64 só é enviado quando há novo arquivo)
         configData.base_conhecimento = baseConhecimento.content || undefined
-        configData.base_conhecimento_url = baseConhecimento.url || undefined
+        configData.base_conhecimento_url = baseConhecimento.url
         configData.base_conhecimento_nome = baseConhecimento.fileName || undefined
       }
 
@@ -202,44 +276,71 @@ export default function AgenteIA() {
         configData.script_agente = result.content || undefined
         configData.script_agente_url = result.url
         configData.script_agente_nome = scriptAgente.fileName || undefined
+        configData.script_agente_base64 = result.base64
+        configData.script_agente_rag_status = 'processando'
+        scriptAgenteBase64 = result.base64
+        hasNewFiles = true
 
-        // Atualizar estado local com a URL
-        setScriptAgente(prev => ({ ...prev, url: result.url }))
-      } else if (scriptAgente.content || scriptAgente.url) {
-        // Manter dados existentes
+        // Atualizar estado local com a URL e status
+        setScriptAgente(prev => ({ ...prev, url: result.url, ragStatus: 'processando' }))
+      } else if (scriptAgente.url) {
+        // Manter dados existentes (base64 só é enviado quando há novo arquivo)
         configData.script_agente = scriptAgente.content || undefined
-        configData.script_agente_url = scriptAgente.url || undefined
+        configData.script_agente_url = scriptAgente.url
         configData.script_agente_nome = scriptAgente.fileName || undefined
       }
 
       const savedConfig = await agenteService.salvarConfig(workspaceId, configData)
 
-      await webhookService.dispararRag({
-        source: 'agente_config',
-        scope: 'workspace',
-        workspace_id: workspaceId,
-        workspace: activeWorkspace
-          ? {
-              id: activeWorkspace.id,
-              name: activeWorkspace.name,
-              slug: activeWorkspace.slug,
-            }
-          : null,
-        config: savedConfig,
-        // Incluir URLs no payload para o n8n
-        arquivos: {
-          documento_mestre: {
+      // Dados base do workspace para ambos webhooks
+      const workspaceData = activeWorkspace
+        ? {
+            id: activeWorkspace.id,
+            name: activeWorkspace.name,
+            slug: activeWorkspace.slug,
+          }
+        : null
+
+      // Webhook 1: Documento Mestre (só dispara se tiver novo arquivo)
+      if (baseConhecimentoBase64) {
+        await webhookService.dispararRag({
+          source: 'agente_config',
+          tipo: 'documento_mestre',
+          config_id: savedConfig.id,
+          workspace_id: workspaceId,
+          workspace: workspaceData,
+          openai_api_key: savedConfig.openai_api_key,
+          arquivo: {
             nome: savedConfig.base_conhecimento_nome,
             url: savedConfig.base_conhecimento_url,
-            conteudo: savedConfig.base_conhecimento,
+            texto: savedConfig.base_conhecimento,
+            base64: baseConhecimentoBase64,
           },
-          script_agente: {
+        })
+      }
+
+      // Webhook 2: Script Nota 10 (só dispara se tiver novo arquivo)
+      if (scriptAgenteBase64) {
+        await webhookService.dispararRag({
+          source: 'agente_config',
+          tipo: 'script_nota_10',
+          config_id: savedConfig.id,
+          workspace_id: workspaceId,
+          workspace: workspaceData,
+          openai_api_key: savedConfig.openai_api_key,
+          arquivo: {
             nome: savedConfig.script_agente_nome,
             url: savedConfig.script_agente_url,
-            conteudo: savedConfig.script_agente,
+            texto: savedConfig.script_agente,
+            base64: scriptAgenteBase64,
           },
-        },
-      })
+        })
+      }
+
+      // Iniciar polling se tiver arquivos novos sendo processados
+      if (hasNewFiles) {
+        startPolling()
+      }
 
       setSaved(true)
       setTimeout(() => setSaved(false), 3000)
@@ -255,7 +356,7 @@ export default function AgenteIA() {
     setter: React.Dispatch<React.SetStateAction<FileUploadState>>,
     inputRef: React.RefObject<HTMLInputElement>
   ) => {
-    setter({ file: null, content: null, fileName: null, url: null })
+    setter({ file: null, content: null, fileName: null, url: null, ragStatus: null })
     if (inputRef.current) {
       inputRef.current.value = ''
     }
@@ -338,17 +439,50 @@ export default function AgenteIA() {
           />
 
           {baseConhecimento.fileName ? (
-            <div className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600">
-              <FileText className="w-4 h-4 text-gray-500 dark:text-gray-400" />
-              <span className="flex-1 text-sm text-gray-700 dark:text-gray-300 truncate">
-                {baseConhecimento.fileName}
-              </span>
-              <button
-                onClick={() => clearFile(setBaseConhecimento, baseConhecimentoRef)}
-                className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+            <div className="space-y-2">
+              <div className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600">
+                <FileText className="w-4 h-4 text-gray-500 dark:text-gray-400" />
+                <span className="flex-1 text-sm text-gray-700 dark:text-gray-300 truncate">
+                  {baseConhecimento.fileName}
+                </span>
+                <button
+                  onClick={() => clearFile(setBaseConhecimento, baseConhecimentoRef)}
+                  className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+              {/* Status do RAG */}
+              {baseConhecimento.ragStatus && (
+                <div className={`flex items-center gap-2 px-3 py-2 text-xs rounded ${
+                  baseConhecimento.ragStatus === 'processando' 
+                    ? 'bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-400 border border-yellow-200 dark:border-yellow-800'
+                    : baseConhecimento.ragStatus === 'concluido'
+                    ? 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-800'
+                    : baseConhecimento.ragStatus === 'erro'
+                    ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800'
+                    : 'bg-gray-50 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
+                }`}>
+                  {baseConhecimento.ragStatus === 'processando' && (
+                    <>
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      <span>Processando RAG... Aguarde a conclusão.</span>
+                    </>
+                  )}
+                  {baseConhecimento.ragStatus === 'concluido' && (
+                    <>
+                      <Check className="w-3 h-3" />
+                      <span>RAG processado com sucesso!</span>
+                    </>
+                  )}
+                  {baseConhecimento.ragStatus === 'erro' && (
+                    <>
+                      <AlertCircle className="w-3 h-3" />
+                      <span>Erro no processamento RAG</span>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <button
@@ -382,17 +516,50 @@ export default function AgenteIA() {
           />
 
           {scriptAgente.fileName ? (
-            <div className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600">
-              <FileText className="w-4 h-4 text-gray-500 dark:text-gray-400" />
-              <span className="flex-1 text-sm text-gray-700 dark:text-gray-300 truncate">
-                {scriptAgente.fileName}
-              </span>
-              <button
-                onClick={() => clearFile(setScriptAgente, scriptRef)}
-                className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
+            <div className="space-y-2">
+              <div className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-600">
+                <FileText className="w-4 h-4 text-gray-500 dark:text-gray-400" />
+                <span className="flex-1 text-sm text-gray-700 dark:text-gray-300 truncate">
+                  {scriptAgente.fileName}
+                </span>
+                <button
+                  onClick={() => clearFile(setScriptAgente, scriptRef)}
+                  className="p-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+              {/* Status do RAG */}
+              {scriptAgente.ragStatus && (
+                <div className={`flex items-center gap-2 px-3 py-2 text-xs rounded ${
+                  scriptAgente.ragStatus === 'processando' 
+                    ? 'bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-400 border border-yellow-200 dark:border-yellow-800'
+                    : scriptAgente.ragStatus === 'concluido'
+                    ? 'bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-800'
+                    : scriptAgente.ragStatus === 'erro'
+                    ? 'bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800'
+                    : 'bg-gray-50 dark:bg-gray-700 text-gray-600 dark:text-gray-400'
+                }`}>
+                  {scriptAgente.ragStatus === 'processando' && (
+                    <>
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      <span>Processando RAG... Aguarde a conclusão.</span>
+                    </>
+                  )}
+                  {scriptAgente.ragStatus === 'concluido' && (
+                    <>
+                      <Check className="w-3 h-3" />
+                      <span>RAG processado com sucesso!</span>
+                    </>
+                  )}
+                  {scriptAgente.ragStatus === 'erro' && (
+                    <>
+                      <AlertCircle className="w-3 h-3" />
+                      <span>Erro no processamento RAG</span>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <button

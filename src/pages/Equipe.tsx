@@ -386,8 +386,8 @@ export default function Equipe() {
 
       {/* Modal de Criar/Editar */}
       {modalAberto && (
-        <div className="modal-overlay" onClick={fecharModal}>
-          <div className="modal-content w-full max-w-md" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" onMouseDown={fecharModal}>
+          <div className="modal-content w-full max-w-md" onMouseDown={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">
                 {editando ? 'Editar Usuário' : 'Novo Usuário'}
@@ -412,6 +412,7 @@ export default function Equipe() {
                   value={form.name}
                   onChange={(e) => setForm({ ...form, name: e.target.value })}
                   className="input"
+                  autoComplete="off"
                   disabled={salvando}
                 />
               </div>
@@ -423,6 +424,7 @@ export default function Equipe() {
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   className="input"
+                  autoComplete="off"
                   disabled={editando !== null || salvando}
                 />
               </div>
@@ -436,6 +438,7 @@ export default function Equipe() {
                   value={form.password}
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
                   className="input"
+                  autoComplete="new-password"
                   placeholder={editando ? '••••••••' : ''}
                   disabled={salvando}
                 />
@@ -451,6 +454,7 @@ export default function Equipe() {
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   className="input"
+                  autoComplete="off"
                   disabled={salvando}
                 />
               </div>
@@ -517,8 +521,8 @@ export default function Equipe() {
 
       {/* Modal de Confirmação de Exclusão */}
       {deletando && (
-        <div className="modal-overlay" onClick={fecharModal}>
-          <div className="modal-content w-full max-w-sm" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay" onMouseDown={fecharModal}>
+          <div className="modal-content w-full max-w-sm" onMouseDown={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">Confirmar Exclusão</h3>
               <button onClick={fecharModal} className="text-gray-400 hover:text-gray-600">

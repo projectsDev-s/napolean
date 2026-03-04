@@ -29,16 +29,13 @@ export const agenteService = {
       base_conhecimento?: string
       base_conhecimento_url?: string
       base_conhecimento_nome?: string
-      base_conhecimento_base64?: string
       base_conhecimento_rag_status?: string
       script_agente?: string
       script_agente_url?: string
       script_agente_nome?: string
-      script_agente_base64?: string
       script_agente_rag_status?: string
     }
   ): Promise<AgenteConfig> {
-    // Primeiro, verifica se já existe configuração
     const existing = await this.obterConfig(workspaceId)
 
     if (existing) {

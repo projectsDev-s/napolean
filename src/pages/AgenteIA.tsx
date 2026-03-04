@@ -220,88 +220,90 @@ export default function AgenteIA() {
     setError(null)
 
     try {
-      // Preparar dados para salvar
-      const configData: {
+      const dbData: {
         openai_api_key: string
         base_conhecimento?: string
         base_conhecimento_url?: string
         base_conhecimento_nome?: string
-        base_conhecimento_base64?: string
         base_conhecimento_rag_status?: string
         script_agente?: string
         script_agente_url?: string
         script_agente_nome?: string
-        script_agente_base64?: string
         script_agente_rag_status?: string
       } = {
         openai_api_key: apiKey,
       }
 
-      // Variáveis para guardar base64 para o webhook
       let baseConhecimentoBase64: string | null = null
       let scriptAgenteBase64: string | null = null
       let hasNewFiles = false
 
       // Upload do Documento Mestre se houver arquivo novo
       if (baseConhecimento.file) {
-        const result = await agenteService.uploadArquivo(
-          baseConhecimento.file, 
-          workspaceId, 
-          'base_conhecimento'
-        )
-        configData.base_conhecimento = result.content || undefined
-        configData.base_conhecimento_url = result.url
-        configData.base_conhecimento_nome = baseConhecimento.fileName || undefined
-        configData.base_conhecimento_base64 = result.base64
-        configData.base_conhecimento_rag_status = 'processando'
-        baseConhecimentoBase64 = result.base64
-        hasNewFiles = true
-
-        // Atualizar estado local com a URL e status
-        setBaseConhecimento(prev => ({ ...prev, url: result.url, ragStatus: 'processando' }))
+        try {
+          const result = await agenteService.uploadArquivo(
+            baseConhecimento.file, 
+            workspaceId, 
+            'base_conhecimento'
+          )
+          dbData.base_conhecimento = result.content || undefined
+          dbData.base_conhecimento_url = result.url
+          dbData.base_conhecimento_nome = baseConhecimento.fileName || undefined
+          dbData.base_conhecimento_rag_status = 'processando'
+          baseConhecimentoBase64 = result.base64
+          hasNewFiles = true
+          setBaseConhecimento(prev => ({ ...prev, url: result.url, ragStatus: 'processando' }))
+        } catch (uploadErr) {
+          console.error('Erro no upload do Documento Mestre:', uploadErr)
+          throw new Error(`Falha no upload do Documento Mestre: ${uploadErr instanceof Error ? uploadErr.message : JSON.stringify(uploadErr)}`)
+        }
       } else if (baseConhecimento.url) {
-        // Manter dados existentes (base64 só é enviado quando há novo arquivo)
-        configData.base_conhecimento = baseConhecimento.content || undefined
-        configData.base_conhecimento_url = baseConhecimento.url
-        configData.base_conhecimento_nome = baseConhecimento.fileName || undefined
+        dbData.base_conhecimento = baseConhecimento.content || undefined
+        dbData.base_conhecimento_url = baseConhecimento.url
+        dbData.base_conhecimento_nome = baseConhecimento.fileName || undefined
       }
 
       // Upload do Script Nota 10 se houver arquivo novo
       if (scriptAgente.file) {
-        const result = await agenteService.uploadArquivo(
-          scriptAgente.file, 
-          workspaceId, 
-          'script'
-        )
-        configData.script_agente = result.content || undefined
-        configData.script_agente_url = result.url
-        configData.script_agente_nome = scriptAgente.fileName || undefined
-        configData.script_agente_base64 = result.base64
-        configData.script_agente_rag_status = 'processando'
-        scriptAgenteBase64 = result.base64
-        hasNewFiles = true
-
-        // Atualizar estado local com a URL e status
-        setScriptAgente(prev => ({ ...prev, url: result.url, ragStatus: 'processando' }))
+        try {
+          const result = await agenteService.uploadArquivo(
+            scriptAgente.file, 
+            workspaceId, 
+            'script'
+          )
+          dbData.script_agente = result.content || undefined
+          dbData.script_agente_url = result.url
+          dbData.script_agente_nome = scriptAgente.fileName || undefined
+          dbData.script_agente_rag_status = 'processando'
+          scriptAgenteBase64 = result.base64
+          hasNewFiles = true
+          setScriptAgente(prev => ({ ...prev, url: result.url, ragStatus: 'processando' }))
+        } catch (uploadErr) {
+          console.error('Erro no upload do Script:', uploadErr)
+          throw new Error(`Falha no upload do Script: ${uploadErr instanceof Error ? uploadErr.message : JSON.stringify(uploadErr)}`)
+        }
       } else if (scriptAgente.url) {
-        // Manter dados existentes (base64 só é enviado quando há novo arquivo)
-        configData.script_agente = scriptAgente.content || undefined
-        configData.script_agente_url = scriptAgente.url
-        configData.script_agente_nome = scriptAgente.fileName || undefined
+        dbData.script_agente = scriptAgente.content || undefined
+        dbData.script_agente_url = scriptAgente.url
+        dbData.script_agente_nome = scriptAgente.fileName || undefined
       }
 
-      const savedConfig = await agenteService.salvarConfig(workspaceId, configData)
+      // Salvar no banco
+      let savedConfig: AgenteConfig
+      try {
+        console.log('Salvando config no banco, campos:', Object.keys(dbData))
+        savedConfig = await agenteService.salvarConfig(workspaceId, dbData)
+      } catch (dbErr) {
+        console.error('Erro ao salvar no banco:', dbErr)
+        const e = dbErr as { message?: string; code?: string; details?: string; hint?: string }
+        throw new Error(`Falha ao salvar no banco: ${e?.message || e?.details || e?.hint || JSON.stringify(dbErr)}`)
+      }
 
-      // Dados base do workspace para ambos webhooks
+      // Webhooks
       const workspaceData = activeWorkspace
-        ? {
-            id: activeWorkspace.id,
-            name: activeWorkspace.name,
-            slug: activeWorkspace.slug,
-          }
+        ? { id: activeWorkspace.id, name: activeWorkspace.name, slug: activeWorkspace.slug }
         : null
 
-      // Webhook 1: Documento Mestre (só dispara se tiver novo arquivo)
       if (baseConhecimentoBase64) {
         await webhookService.dispararRag({
           source: 'agente_config',
@@ -319,7 +321,6 @@ export default function AgenteIA() {
         })
       }
 
-      // Webhook 2: Script Nota 10 (só dispara se tiver novo arquivo)
       if (scriptAgenteBase64) {
         await webhookService.dispararRag({
           source: 'agente_config',
@@ -337,16 +338,16 @@ export default function AgenteIA() {
         })
       }
 
-      // Iniciar polling se tiver arquivos novos sendo processados
       if (hasNewFiles) {
         startPolling()
       }
 
       setSaved(true)
       setTimeout(() => setSaved(false), 3000)
-    } catch (err) {
-      setError('Erro ao salvar configurações')
-      console.error(err)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : JSON.stringify(err)
+      setError(msg)
+      console.error('Erro ao salvar configurações:', err)
     } finally {
       setSaving(false)
     }

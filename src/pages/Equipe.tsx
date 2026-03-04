@@ -7,7 +7,9 @@ import {
   X,
   Loader2,
   AlertCircle,
-  Users
+  Users,
+  Eye,
+  EyeOff
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
@@ -25,6 +27,7 @@ export default function Equipe() {
   const [editando, setEditando] = useState<UserProfile | null>(null)
   const [deletando, setDeletando] = useState<UserProfile | null>(null)
   const [salvando, setSalvando] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const [form, setForm] = useState<Omit<CreateUserPayload, 'workspace_id'> & { password: string }>({
@@ -77,6 +80,7 @@ export default function Equipe() {
 
   const abrirModal = (usuario?: UserProfile) => {
     setError(null)
+    setShowPassword(false)
     if (usuario) {
       setEditando(usuario)
       setForm({
@@ -433,15 +437,25 @@ export default function Equipe() {
                 <label className="label">
                   {editando ? 'Nova Senha (deixe vazio para manter)' : 'Senha *'}
                 </label>
-                <input
-                  type="password"
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  className="input"
-                  autoComplete="new-password"
-                  placeholder={editando ? '••••••••' : ''}
-                  disabled={salvando}
-                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={form.password}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    className="input pr-10"
+                    autoComplete="new-password"
+                    placeholder={editando ? '••••••••' : ''}
+                    disabled={salvando}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                    tabIndex={-1}
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
                 {editando && (
                   <p className="text-xs text-gray-500 mt-1">Mínimo 6 caracteres</p>
                 )}
